@@ -26,6 +26,8 @@ vector<User> g_currentUserFriendList;
 vector<Group> g_currentUserGroupList;
 // 显示当前的登陆成功用户的的基本信息
 void showCurrentUserData();
+// 控制主菜单页面程序
+bool isMainMenuRunning = false;
 
 // 接收线程
 void readTaskHandler(int clientfd);
@@ -132,6 +134,9 @@ int main(int argc, char **argv)
                         // 记录当前用户的好友列表信息
                         if (responsejs.contains("friends"))
                         {
+                            // 初始化
+                            g_currentUserFriendList.clear();
+
                             vector<string> vec = responsejs["friends"];
                             for (string &str : vec)
                             {
@@ -147,6 +152,9 @@ int main(int argc, char **argv)
                         // 记录当前用户的群组列表信息
                         if (responsejs.contains("gourps"))
                         {
+                            // 初始化
+                            g_currentUserGroupList.clear();
+
                             vector<string> vec1 = responsejs["groups"];
                             for (string &groupstr : vec1)
                             {
@@ -197,10 +205,17 @@ int main(int argc, char **argv)
                             }
                         }
 
-                        // 登录成功，启动接收线程负责接收数据：
-                        std::thread readTask(readTaskHandler, clientfd);
-                        readTask.detach();
+                        // 登录成功，启动接收线程负责接收数据,该线程只启动一次
+                        static int readthreadnumber = 0;
+                        if (readthreadnumber == 0)
+                        {
+                            std::thread readTask(readTaskHandler, clientfd);
+                            readTask.detach();
+                            readthreadnumber++;
+                        }
+
                         // 进入聊天主菜单页面
+                        isMainMenuRunning = true;
                         mainMenu(clientfd);
                     }
                 }
@@ -268,7 +283,7 @@ void readTaskHandler(int clientfd)
     for (;;)
     {
         char buffer[1024] = {0};
-        int len = recv(clientfd, buffer, 1024, 0);
+        int len = recv(clientfd, buffer, 1024, 0); // 阻塞了
         if (-1 == len || 0 == len)
         {
             close(clientfd);
@@ -335,7 +350,7 @@ void mainMenu(int clientfd)
     help();
 
     char buffer[1024] = {0};
-    for (;;)
+    while (isMainMenuRunning)
     {
         cin.getline(buffer, 1024);
         string commandbuf(buffer);
@@ -491,7 +506,23 @@ void groupchat(int clientfd, string str)
     }
 }
 //"loginout" command handler
-void loginout(int, string) {}
+void loginout(int clientfd, string str)
+{
+    json js;
+    js["msgid"] = LOGINOUT_MSG;
+    js["id"] = g_currentUser.getId();
+    string buffer = js.dump();
+
+    int len = send(clientfd, buffer.c_str(), strlen(buffer.c_str()) + 1, 0);
+    if (-1 == len)
+    {
+        cerr << "send loginout msg error -> " << buffer << endl;
+    }
+    else
+    {
+        isMainMenuRunning = false;
+    }
+}
 
 // 显示当前登录成功用户的基本信息
 void showCurrentUserData()
@@ -515,7 +546,7 @@ void showCurrentUserData()
             for (GroupUser &user : group.getUsers())
             {
                 cout << user.getId() << " " << user.getName() << " " << user.getState()
-                     << user.getRole() << endl;
+                     << " " << user.getRole() << endl;
             }
         }
     }
